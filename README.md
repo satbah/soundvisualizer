@@ -88,6 +88,25 @@ visualizer プラグイン ABI の仕様は [spec_plugins.md](c:/Users/satba/Wor
 
 この仕様では、ホスト側が音声サンプリング、FFT 解析、ウィンドウ制御、フレーム提示を担当し、プラグイン側は C ABI 経由で visualizer の更新と描画だけを行います。これにより、プラグインは原則として OS 固有の音声 API やウィンドウ管理から切り離されます。
 
+現在の実装では、プラグインのソースと実行時バイナリを分離しています。
+
+- プラグインのソース: `examples/plugins`
+- 実行時にホストが探索するプラグインバイナリ: OS 標準ユーザーデータ配下の `soundvisualizer/plugins`
+
+実行時ディレクトリは `directories::ProjectDirs::data_local_dir().join("plugins")` で解決します。
+
+サンプルプラグイン:
+
+- [examples/plugins/basic_wave_plugin](c:/Users/satba/Work/soundvisualizer/examples/plugins/basic_wave_plugin)
+
+サンプルプラグインをビルドするには:
+
+```powershell
+cargo build -p basic_wave_plugin
+```
+
+ビルドした `.dll` / `.so` / `.dylib` を実行時プラグインディレクトリへ配置すると、ブラウザ UI の visualizer 一覧に表示されます。
+
 ## Visualizer の仕様
 
 `src/visuals.rs` では `VisualizerScene` が全 visualizer の進行管理を担当します。主な関数の役割は次のとおりです。
@@ -173,12 +192,15 @@ visualizer プラグイン ABI の仕様は [spec_plugins.md](c:/Users/satba/Wor
 
 - `src/main.rs`: macroquad エントリポイント
 - `src/app.rs`: アプリ本体、入力処理、overlay、Web UI との同期
+- `src/plugins.rs`: プラグイン探索、ロード、ABI 呼び出し
 - `src/visuals.rs`: visualizer 本体と `Gravity Chamber` の状態更新
 - `src/web_ui.rs`: localhost HTTP サーバーとブラウザ設定 UI
 - `src/audio/mod.rs`: audio engine と frame 生成
 - `src/audio/analyzer.rs`: FFT と特徴量抽出
 - `src/audio/system.rs`: OS 別システム音声キャプチャの入口
 - `src/audio/synthetic.rs`: 合成入力 backend
+- `crates/svz_plugin_api`: ホストと Rust 製プラグインで共有する ABI 定義
+- `examples/plugins`: サンプルプラグインのソース置き場
 
 ## 実装方針
 

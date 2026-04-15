@@ -1,4 +1,3 @@
-use crate::visuals::visualizer_mode_options;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -38,9 +37,10 @@ pub struct UiDebugSnapshot {
 }
 
 #[derive(Clone, Debug, Serialize)]
-struct UiModeOption {
-    id: String,
-    label: String,
+pub struct UiModeOption {
+  pub id: String,
+  pub label: String,
+  pub description: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -55,6 +55,7 @@ struct UiStateResponse {
 struct SharedState {
     url: String,
     desired_settings_version: u64,
+  plugin_reload_version: u64,
     desired_settings: UiSettings,
     current_settings: UiSettings,
     debug: UiDebugSnapshot,
@@ -67,21 +68,20 @@ pub struct WebUiController {
 }
 
 impl WebUiController {
-    pub fn start(initial_settings: UiSettings, initial_debug: UiDebugSnapshot) -> Result<Self, String> {
+  pub fn start(
+    initial_settings: UiSettings,
+    initial_debug: UiDebugSnapshot,
+    initial_modes: Vec<UiModeOption>,
+  ) -> Result<Self, String> {
         let (server, url) = bind_server()?;
         let shared = Arc::new(Mutex::new(SharedState {
             url: url.clone(),
             desired_settings_version: 0,
+          plugin_reload_version: 0,
             desired_settings: initial_settings.clone(),
             current_settings: initial_settings,
             debug: initial_debug,
-            modes: visualizer_mode_options()
-                .iter()
-                .map(|(id, label)| UiModeOption {
-                    id: (*id).to_owned(),
-                    label: (*label).to_owned(),
-                })
-                .collect(),
+      modes: initial_modes,
         }));
 
         let server_shared = Arc::clone(&shared);
@@ -122,6 +122,15 @@ impl WebUiController {
         ))
     }
 
+      pub fn pending_plugin_reload(&self, last_seen_version: u64) -> Option<u64> {
+        let state = self.shared.lock().ok()?;
+        if state.plugin_reload_version == last_seen_version {
+          return None;
+        }
+
+        Some(state.plugin_reload_version)
+      }
+
     pub fn update_settings(&self, settings: UiSettings) {
         if let Ok(mut state) = self.shared.lock() {
             state.current_settings = settings;
@@ -132,6 +141,12 @@ impl WebUiController {
         if let Ok(mut state) = self.shared.lock() {
             state.debug = debug;
         }
+    }
+
+    pub fn update_modes(&self, modes: Vec<UiModeOption>) {
+      if let Ok(mut state) = self.shared.lock() {
+        state.modes = modes;
+      }
     }
 
     pub fn open_in_browser(&self) -> Result<(), String> {
@@ -185,6 +200,11 @@ fn handle_request(mut request: Request, shared: &Arc<Mutex<SharedState>>) -> Res
             state.desired_settings_version = state.desired_settings_version.saturating_add(1);
             respond_json(request, StatusCode(200), String::from("{\"ok\":true}"))
         }
+          (Method::Post, "/api/plugins/reload") => {
+            let mut state = shared.lock().map_err(|error| error.to_string())?;
+            state.plugin_reload_version = state.plugin_reload_version.saturating_add(1);
+            respond_json(request, StatusCode(200), String::from("{\"ok\":true}"))
+          }
         _ => respond_text(request, StatusCode(404), "not found", "text/plain; charset=UTF-8"),
     }
 }
@@ -482,6 +502,10 @@ fn settings_page_html() -> &'static str {
             <label class="check"><input id="show_debug_overlay" type="checkbox">Show debug overlay in window</label>
             <label class="check"><input id="fullscreen" type="checkbox">Fullscreen output</label>
           </div>
+
+          <button id="reload_plugins" type="button">Reload Plugins</button>
+
+          <div class="message" id="mode_description" hidden></div>
         </div>
       </section>
 
@@ -524,6 +548,8 @@ fn settings_page_html() -> &'static str {
       gravity_ball_count: document.getElementById('gravity_ball_count'),
       gravity_bar_impulse: document.getElementById('gravity_bar_impulse')
     };
+    const reloadPluginsButton = document.getElementById('reload_plugins');
+    const modeDescription = document.getElementById('mode_description');
 
     const valueLabels = {
       rotation_interval: document.getElementById('rotation_interval_value'),
@@ -548,15 +574,12 @@ fn settings_page_html() -> &'static str {
     }
 
     function ensureModeOptions(modes) {
-      if (controls.active_mode.options.length === modes.length) {
-        return;
-      }
-
       controls.active_mode.innerHTML = '';
       for (const mode of modes) {
         const option = document.createElement('option');
         option.value = mode.id;
         option.textContent = mode.label;
+        option.title = mode.description || '';
         controls.active_mode.appendChild(option);
       }
     }
@@ -590,6 +613,15 @@ fn settings_page_html() -> &'static str {
       setText('sample_rate', `${state.debug.sample_rate} Hz`);
       setText('mid', format3(state.debug.mid));
       setText('stereo_balance', format3(state.debug.stereo_balance));
+
+      const selectedMode = state.modes.find(mode => mode.id === state.settings.active_mode);
+      if (selectedMode && selectedMode.description) {
+        modeDescription.hidden = false;
+        modeDescription.textContent = selectedMode.description;
+      } else {
+        modeDescription.hidden = true;
+        modeDescription.textContent = '';
+      }
 
       const message = document.getElementById('overlay_message');
       if (state.debug.overlay_message) {
@@ -643,6 +675,13 @@ fn settings_page_html() -> &'static str {
       }
     }
 
+    async function reloadPlugins() {
+      try {
+        await fetch('/api/plugins/reload', { method: 'POST' });
+      } catch (_error) {
+      }
+    }
+
     for (const control of Object.values(controls)) {
       control.addEventListener('change', pushSettings);
     }
@@ -653,6 +692,7 @@ fn settings_page_html() -> &'static str {
     controls.rotation_interval.addEventListener('input', pushSettings);
     controls.gravity_ball_count.addEventListener('input', pushSettings);
     controls.gravity_bar_impulse.addEventListener('input', pushSettings);
+    reloadPluginsButton.addEventListener('click', reloadPlugins);
 
     pollState();
     setInterval(pollState, 450);

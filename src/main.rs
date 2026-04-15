@@ -1,5 +1,6 @@
 mod app;
 mod audio;
+mod plugins;
 mod visuals;
 mod web_ui;
 

@@ -26,6 +26,16 @@ Supported binary types depend on the platform:
 
 The host loads plugins dynamically from a designated plugin directory.
 
+Source layout in this repository:
+
+- plugin source crates: `examples/plugins`
+- shared Rust ABI crate: `crates/svz_plugin_api`
+
+Runtime plugin directory:
+
+- resolved by the host with `directories::ProjectDirs::data_local_dir().join("plugins")`
+- intended to contain compiled `.dll`, `.so`, or `.dylib` files only
+
 ## ABI Policy
 
 - Calling convention: C ABI
@@ -508,6 +518,8 @@ Parameters:
 
 The host scans a predefined plugin directory and collects metadata using the exported functions listed above.
 
+In the current repository layout, source code is not scanned directly. Only compiled plugin binaries placed into the runtime plugin directory are scanned.
+
 The host should display at least:
 
 - plugin file name
@@ -568,6 +580,10 @@ pub extern "C" fn svz_plugin_get_description_utf8() -> *const core::ffi::c_char 
     c"Minimal ABI v0 visualizer plugin.".as_ptr()
 }
 ```
+
+For a concrete Rust sample plugin crate, see:
+
+- `examples/plugins/basic_wave_plugin`
 
 ## C/C++ Example Shape
 

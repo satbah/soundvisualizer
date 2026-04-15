@@ -1,17 +1,22 @@
 use crate::audio::{AudioEngine, AudioFrame};
-use crate::visuals::{VisualizerScene, VisualizerSceneSettings};
-use crate::web_ui::{UiDebugSnapshot, UiSettings, WebUiController};
+use crate::plugins::{PluginCatalogEntry, PluginManager};
+use crate::visuals::{visualizer_mode_options, VisualizerScene, VisualizerSceneSettings};
+use crate::web_ui::{UiDebugSnapshot, UiModeOption, UiSettings, WebUiController};
 use macroquad::prelude::*;
 
 pub struct VisualizerApp {
     audio: AudioEngine,
     frame: AudioFrame,
     scene: VisualizerScene,
+    plugin_manager: PluginManager,
+    active_visualizer_id: String,
     overlay_message: Option<String>,
     fullscreen: bool,
     show_debug: bool,
     web_ui: Option<WebUiController>,
     applied_settings_version: u64,
+    applied_plugin_reload_version: u64,
+    elapsed_time: f32,
 }
 
 impl VisualizerApp {
@@ -28,18 +33,38 @@ impl VisualizerApp {
             }
         };
 
+        let scene = VisualizerScene::default();
+        let active_visualizer_id = scene.export_settings().active_mode;
+        let plugin_manager = PluginManager::discover();
+
         let mut app = Self {
             audio,
             frame: AudioFrame::default(),
-            scene: VisualizerScene::default(),
+            scene,
+            plugin_manager,
+            active_visualizer_id,
             overlay_message,
             fullscreen: false,
             show_debug: true,
             web_ui: None,
             applied_settings_version: 0,
+            applied_plugin_reload_version: 0,
+            elapsed_time: 0.0,
         };
 
-        match WebUiController::start(app.current_ui_settings(), app.current_debug_snapshot(None)) {
+        for warning in app.plugin_manager.warnings().to_owned() {
+            app.append_overlay_message(warning);
+        }
+        app.append_overlay_message(format!(
+            "plugin dir: {}",
+            app.plugin_manager.plugin_dir().display()
+        ));
+
+        match WebUiController::start(
+            app.current_ui_settings(),
+            app.current_debug_snapshot(None),
+            app.available_visualizer_options(),
+        ) {
             Ok(web_ui) => {
                 app.applied_settings_version = web_ui.settings_version();
                 app.web_ui = Some(web_ui);
@@ -52,6 +77,8 @@ impl VisualizerApp {
     }
 
     pub fn update(&mut self, delta_seconds: f32) -> bool {
+        self.elapsed_time += delta_seconds;
+
         if is_key_pressed(KeyCode::Escape) {
             if self.scene.settings_open() {
                 self.scene.close_settings();
@@ -79,21 +106,43 @@ impl VisualizerApp {
 
         self.frame = self.audio.next_frame(delta_seconds);
 
-        if let Some(web_ui) = &self.web_ui {
-            if let Some((version, settings)) = web_ui.pending_settings(self.applied_settings_version) {
-                self.apply_ui_settings(&settings);
-                self.applied_settings_version = version;
-            }
+        let pending_settings = self
+            .web_ui
+            .as_ref()
+            .and_then(|web_ui| web_ui.pending_settings(self.applied_settings_version));
+        if let Some((version, settings)) = pending_settings {
+            self.apply_ui_settings(&settings);
+            self.applied_settings_version = version;
         }
 
-        self.scene.update(delta_seconds, &self.frame);
+        let pending_plugin_reload = self
+            .web_ui
+            .as_ref()
+            .and_then(|web_ui| web_ui.pending_plugin_reload(self.applied_plugin_reload_version));
+        if let Some(version) = pending_plugin_reload {
+            self.reload_plugins();
+            self.applied_plugin_reload_version = version;
+        }
+
+        if PluginManager::is_plugin_mode(&self.active_visualizer_id) {
+            self.plugin_manager
+                .update_active(&self.frame, delta_seconds, self.elapsed_time);
+        } else {
+            self.scene.update(delta_seconds, &self.frame);
+            self.active_visualizer_id = self.scene.export_settings().active_mode;
+        }
+
         self.sync_web_ui_state();
 
         true
     }
 
     pub fn draw(&mut self) {
-        self.scene.draw(&self.frame);
+        if PluginManager::is_plugin_mode(&self.active_visualizer_id) {
+            self.plugin_manager.render_active(&self.frame, self.elapsed_time);
+        } else {
+            self.scene.draw(&self.frame);
+        }
 
         if self.show_debug {
             self.draw_overlay();
@@ -110,7 +159,7 @@ impl VisualizerApp {
         let lines = [
             format!("backend: {}", self.audio.backend_name()),
             device_line,
-            format!("visualizer: {}", self.scene.active_name()),
+            format!("visualizer: {}", self.active_visualizer_name()),
             format!(
                 "display mode: {}",
                 if self.fullscreen { "fullscreen" } else { "windowed" }
@@ -185,7 +234,7 @@ impl VisualizerApp {
     fn current_ui_settings(&self) -> UiSettings {
         let scene = self.scene.export_settings();
         UiSettings {
-            active_mode: scene.active_mode,
+            active_mode: self.active_visualizer_id.clone(),
             auto_rotate: scene.auto_rotate,
             rotation_interval: scene.rotation_interval,
             low_band_on_top: scene.low_band_on_top,
@@ -197,8 +246,13 @@ impl VisualizerApp {
     }
 
     fn apply_ui_settings(&mut self, settings: &UiSettings) {
+        let scene_active_mode = if PluginManager::is_plugin_mode(&settings.active_mode) {
+            self.scene.export_settings().active_mode
+        } else {
+            settings.active_mode.clone()
+        };
         let scene_settings = VisualizerSceneSettings {
-            active_mode: settings.active_mode.clone(),
+            active_mode: scene_active_mode,
             auto_rotate: settings.auto_rotate,
             rotation_interval: settings.rotation_interval,
             low_band_on_top: settings.low_band_on_top,
@@ -207,6 +261,7 @@ impl VisualizerApp {
         };
 
         self.scene.apply_settings(&scene_settings);
+        self.set_active_visualizer(&settings.active_mode);
         self.show_debug = settings.show_debug_overlay;
         if self.fullscreen != settings.fullscreen {
             self.fullscreen = settings.fullscreen;
@@ -222,7 +277,7 @@ impl VisualizerApp {
                 .device_name()
                 .map(str::to_owned)
                 .unwrap_or_else(|| String::from("synthetic/internal")),
-            visualizer: self.scene.active_name().to_owned(),
+            visualizer: self.active_visualizer_name(),
             display_mode: if self.fullscreen {
                 String::from("fullscreen")
             } else {
@@ -250,7 +305,103 @@ impl VisualizerApp {
         if let Some(web_ui) = &self.web_ui {
             web_ui.update_settings(self.current_ui_settings());
             web_ui.update_debug(self.current_debug_snapshot(Some(web_ui.url())));
+            web_ui.update_modes(self.available_visualizer_options());
         }
+    }
+
+    fn available_visualizer_options(&self) -> Vec<UiModeOption> {
+        let mut options = visualizer_mode_options()
+            .iter()
+            .map(|(id, label)| UiModeOption {
+                id: (*id).to_owned(),
+                label: (*label).to_owned(),
+                description: None,
+            })
+            .collect::<Vec<_>>();
+
+        options.extend(self.plugin_manager.catalog_entries().into_iter().map(
+            |PluginCatalogEntry {
+                 id,
+                 label,
+                 description,
+             }| UiModeOption {
+                id,
+                label,
+                description: Some(description),
+            },
+        ));
+
+        options
+    }
+
+    fn active_visualizer_name(&self) -> String {
+        if PluginManager::is_plugin_mode(&self.active_visualizer_id) {
+            self.plugin_manager
+                .active_label()
+                .map(str::to_owned)
+                .unwrap_or_else(|| self.active_visualizer_id.clone())
+        } else {
+            self.scene.active_name().to_owned()
+        }
+    }
+
+    fn set_active_visualizer(&mut self, id: &str) {
+        if PluginManager::is_plugin_mode(id) {
+            match self.plugin_manager.activate(id) {
+                Ok(()) => self.active_visualizer_id = id.to_owned(),
+                Err(error) => self.append_overlay_message(error),
+            }
+            return;
+        }
+
+        if !visualizer_mode_options().iter().any(|(candidate, _)| *candidate == id) {
+            self.append_overlay_message(format!("unknown visualizer id: {id}"));
+            return;
+        }
+
+        self.plugin_manager.deactivate_active();
+        self.active_visualizer_id = id.to_owned();
+
+        let mut current = self.scene.export_settings();
+        current.active_mode = id.to_owned();
+        self.scene.apply_settings(&current);
+    }
+
+    fn reload_plugins(&mut self) {
+        let previously_active_plugin = if PluginManager::is_plugin_mode(&self.active_visualizer_id) {
+            Some(self.active_visualizer_id.clone())
+        } else {
+            None
+        };
+
+        self.plugin_manager = PluginManager::discover();
+        for warning in self.plugin_manager.warnings().to_owned() {
+            self.append_overlay_message(warning);
+        }
+        self.append_overlay_message(format!(
+            "plugin dir: {}",
+            self.plugin_manager.plugin_dir().display()
+        ));
+
+        if let Some(plugin_id) = previously_active_plugin {
+            if self.plugin_manager.has_plugin(&plugin_id) {
+                if let Err(error) = self.plugin_manager.activate(&plugin_id) {
+                    self.append_overlay_message(error);
+                    self.fallback_to_builtin_mode();
+                } else {
+                    self.active_visualizer_id = plugin_id;
+                }
+            } else {
+                self.fallback_to_builtin_mode();
+            }
+        }
+    }
+
+    fn fallback_to_builtin_mode(&mut self) {
+        let mut current = self.scene.export_settings();
+        current.active_mode = String::from("halo-bloom");
+        self.scene.apply_settings(&current);
+        self.active_visualizer_id = current.active_mode;
     }
 
     fn append_overlay_message(&mut self, message: String) {

@@ -1,3 +1,11 @@
+[workspace]
+members = [
+	"crates/svz_plugin_api",
+	"examples/plugins/basic_wave_plugin",
+	"examples/plugins/stereo_needles_plugin",
+]
+resolver = "2"
+
 [package]
 name = "soundvisualizer"
 version = "0.1.0"
@@ -5,10 +13,13 @@ edition = "2021"
 description = "Fullscreen abstract audio visualizer scaffold for Windows, macOS, and Linux"
 
 [dependencies]
+directories = "5.0"
+libloading = "0.8"
 macroquad = "0.4.14"
 rustfft = "6.4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+svz_plugin_api = { path = "crates/svz_plugin_api" }
 tiny_http = "0.12"
 thiserror = "2.0"
 webbrowser = "1.0"

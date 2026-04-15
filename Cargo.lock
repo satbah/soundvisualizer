@@ -469,6 +469,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "impact_monolith_plugin"
+version = "0.1.0"
+dependencies = [
+ "svz_plugin_api",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

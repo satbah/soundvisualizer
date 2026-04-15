@@ -11,12 +11,13 @@ Purpose:
 Current sample crates:
 
 - `basic_wave_plugin`
+- `impact_monolith_plugin`
 - `stereo_needles_plugin`
 
 Build example:
 
 ```powershell
-cargo build -p basic_wave_plugin
+cargo build -p impact_monolith_plugin
 ```
 
 After building, copy the generated dynamic library into the runtime plugin directory used by the host application.

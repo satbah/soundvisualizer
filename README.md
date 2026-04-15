@@ -98,6 +98,8 @@ visualizer プラグイン ABI の仕様は [spec_plugins.md](c:/Users/satba/Wor
 サンプルプラグイン:
 
 - [examples/plugins/basic_wave_plugin](c:/Users/satba/Work/soundvisualizer/examples/plugins/basic_wave_plugin)
+- [examples/plugins/impact_monolith_plugin](c:/Users/satba/Work/soundvisualizer/examples/plugins/impact_monolith_plugin)
+- [examples/plugins/stereo_needles_plugin](c:/Users/satba/Work/soundvisualizer/examples/plugins/stereo_needles_plugin)
 
 サンプルプラグインをビルドするには:
 
@@ -106,6 +108,8 @@ cargo build -p basic_wave_plugin
 ```
 
 ビルドした `.dll` / `.so` / `.dylib` を実行時プラグインディレクトリへ配置すると、ブラウザ UI の visualizer 一覧に表示されます。
+
+ブラウザ UI には `Reload Plugins` ボタンがあり、ホスト再起動なしでプラグインディレクトリを再走査できます。
 
 ## Visualizer の仕様
 

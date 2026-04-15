@@ -2,6 +2,7 @@
 members = [
 	"crates/svz_plugin_api",
 	"examples/plugins/basic_wave_plugin",
+	"examples/plugins/impact_monolith_plugin",
 	"examples/plugins/stereo_needles_plugin",
 ]
 resolver = "2"

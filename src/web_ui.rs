@@ -558,6 +558,7 @@ fn settings_page_html() -> &'static str {
     };
 
     let pushing = false;
+    let lastModeSignature = { value: '' };
 
     function setText(id, value) {
       document.getElementById(id).textContent = value;
@@ -573,7 +574,17 @@ fn settings_page_html() -> &'static str {
       valueLabels.gravity_bar_impulse.textContent = Number(controls.gravity_bar_impulse.value).toFixed(1);
     }
 
+    function modesSignature(modes) {
+      return modes.map(mode => `${mode.id}\u0001${mode.label}\u0001${mode.description || ''}`).join('\u0002');
+    }
+
     function ensureModeOptions(modes) {
+      const signature = modesSignature(modes);
+      if (signature === lastModeSignature.value) {
+        return;
+      }
+
+      lastModeSignature.value = signature;
       controls.active_mode.innerHTML = '';
       for (const mode of modes) {
         const option = document.createElement('option');
@@ -587,14 +598,30 @@ fn settings_page_html() -> &'static str {
     function render(state) {
       ensureModeOptions(state.modes);
 
-      controls.active_mode.value = state.settings.active_mode;
-      controls.auto_rotate.checked = state.settings.auto_rotate;
-      controls.low_band_on_top.checked = state.settings.low_band_on_top;
-      controls.show_debug_overlay.checked = state.settings.show_debug_overlay;
-      controls.fullscreen.checked = state.settings.fullscreen;
-      controls.rotation_interval.value = state.settings.rotation_interval;
-      controls.gravity_ball_count.value = state.settings.gravity_ball_count;
-      controls.gravity_bar_impulse.value = state.settings.gravity_bar_impulse;
+      if (controls.active_mode.value !== state.settings.active_mode) {
+        controls.active_mode.value = state.settings.active_mode;
+      }
+      if (controls.auto_rotate.checked !== state.settings.auto_rotate) {
+        controls.auto_rotate.checked = state.settings.auto_rotate;
+      }
+      if (controls.low_band_on_top.checked !== state.settings.low_band_on_top) {
+        controls.low_band_on_top.checked = state.settings.low_band_on_top;
+      }
+      if (controls.show_debug_overlay.checked !== state.settings.show_debug_overlay) {
+        controls.show_debug_overlay.checked = state.settings.show_debug_overlay;
+      }
+      if (controls.fullscreen.checked !== state.settings.fullscreen) {
+        controls.fullscreen.checked = state.settings.fullscreen;
+      }
+      if (Number(controls.rotation_interval.value) !== state.settings.rotation_interval) {
+        controls.rotation_interval.value = state.settings.rotation_interval;
+      }
+      if (Number(controls.gravity_ball_count.value) !== state.settings.gravity_ball_count) {
+        controls.gravity_ball_count.value = state.settings.gravity_ball_count;
+      }
+      if (Number(controls.gravity_bar_impulse.value) !== state.settings.gravity_bar_impulse) {
+        controls.gravity_bar_impulse.value = state.settings.gravity_bar_impulse;
+      }
       updateValueLabels();
 
       setText('hero-url', state.url);
